@@ -1,0 +1,306 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowLeft, ArrowRight, CalendarDays, Check, Compass, Leaf, MapPinned, Plane, Sparkles, Utensils } from 'lucide-react';
+
+import CityCard from '@/src/components/cards/CityCard';
+import CityDetailDialog from '@/src/components/cards/CityDetailDialog';
+import TripMap, { type PlaceDetails } from '@/src/components/map/TripMap';
+import { DIETARY_OPTIONS, OCCASION_OPTIONS, PACE_OPTIONS, TRIP_VIBES } from '@/src/lib/trip-planner/options';
+import type { TripRecommendations, TripRequest } from '@/src/lib/trip-planner/schema';
+
+const progressSteps = ['Destination', 'Your style', 'Trip details'];
+const dayMilliseconds = 86_400_000;
+
+function tripLength(startDate: string, endDate: string): { days: number; nights: number } | null {
+  if (!startDate || !endDate) {
+    return null;
+  }
+  const nights = Math.round((Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / dayMilliseconds);
+  return nights >= 0 ? { days: nights + 1, nights } : null;
+}
+
+function todayAsInputValue(): string {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export default function TripPlannerWizard() {
+  const [step, setStep] = useState(0);
+  const [country, setCountry] = useState('');
+  const [vibes, setVibes] = useState<TripRequest['vibes']>([]);
+  const [dietary, setDietary] = useState<TripRequest['dietary']>([]);
+  const [occasion, setOccasion] = useState<TripRequest['occasion'] | ''>('');
+  const [pace, setPace] = useState<TripRequest['pace'] | ''>('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [recommendations, setRecommendations] = useState<TripRecommendations | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [focusedCity, setFocusedCity] = useState<string | null>(null);
+  const [selectedCity, setSelectedCity] = useState<string | null>(null);
+  const [cityPlaces, setCityPlaces] = useState<Record<string, PlaceDetails>>({});
+  const [attractionPlaces, setAttractionPlaces] = useState<Record<string, PlaceDetails>>({});
+
+  const duration = useMemo(() => tripLength(startDate, endDate), [startDate, endDate]);
+  const selectedCityData = recommendations?.recommendedCities.find((city) => city.cityName === selectedCity) ?? null;
+  const focusedCityData = recommendations?.recommendedCities.find((city) => city.cityName === (selectedCity ?? focusedCity)) ?? null;
+
+  const toggleVibe = (value: TripRequest['vibes'][number]) => {
+    setVibes((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
+  };
+
+  const toggleDiet = (value: TripRequest['dietary'][number]) => {
+    setDietary((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
+  };
+
+  const submitPlan = async () => {
+    if (!occasion || !pace || !duration || isLoading) {
+      return;
+    }
+    setError('');
+    setIsLoading(true);
+    const request: TripRequest = { country: country.trim(), vibes, dietary, occasion, pace, startDate, endDate };
+
+    try {
+      const response = await fetch('/api/trip-recommendations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(typeof result.error === 'string' ? result.error : 'Your trip could not be planned right now.');
+      }
+      setRecommendations(result as TripRecommendations);
+      setFocusedCity(null);
+      setSelectedCity(null);
+      setCityPlaces({});
+      setAttractionPlaces({});
+    } catch {
+      setError('We couldn’t reach your travel planner just now. Your trip details are saved here. Try again in a moment.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const resetPlan = () => {
+    setRecommendations(null);
+    setSelectedCity(null);
+    setFocusedCity(null);
+    setError('');
+    setStep(0);
+  };
+
+  return (
+    <main className="trip-app-shell">
+      <div className="trip-noise" aria-hidden="true" />
+      <div className="trip-app-content">
+        <header className="site-header">
+          <a className="brand-lockup" href="#top" aria-label="Wayfarer home">
+            <span className="brand-symbol"><Compass size={19} strokeWidth={1.8} /></span>
+            <span>WAYFARER<span className="brand-period">.</span></span>
+          </a>
+          <div className="header-note"><span className="live-dot" /> PERSONAL TRAVEL STUDIO</div>
+        </header>
+
+        {!recommendations ? (
+          <section id="top" className="planner-layout">
+            <div className="planner-intro">
+              <motion.p className="eyebrow" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+                THE WORLD, MORE PERSONAL
+              </motion.p>
+              <motion.h1 initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
+                Make room for<br /><em>somewhere new.</em>
+              </motion.h1>
+              <motion.p className="intro-copy" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.12 }}>
+                A trip shaped around your kind of curious.
+              </motion.p>
+            </div>
+
+            <div className="wizard-frame">
+              <div className="wizard-progress" aria-label={`Step ${step + 1} of 3`}>
+                {progressSteps.map((label, index) => (
+                  <div className={`progress-step ${index <= step ? 'progress-step-active' : ''}`} key={label}>
+                    <span className="progress-number">{index < step ? <Check size={13} /> : `0${index + 1}`}</span>
+                    <span>{label}</span>
+                  </div>
+                ))}
+                <div className="progress-track"><span style={{ width: `${((step + 1) / progressSteps.length) * 100}%` }} /></div>
+              </div>
+
+              <AnimatePresence mode="wait">
+                <motion.div key={step} className="wizard-step" initial={{ opacity: 0, x: 15 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.2 }}>
+                  {step === 0 && (
+                    <div>
+                      <p className="step-kicker">FIRST, THE BIG PICTURE</p>
+                      <h2>Where to?</h2>
+                      <p className="step-copy">Choose a country. We’ll find the cities worth lingering in.</p>
+                      <label className="field-label" htmlFor="country">DESTINATION COUNTRY</label>
+                      <div className="country-input-wrap">
+                        <MapPinned size={19} />
+                        <input id="country" autoComplete="country-name" value={country} onChange={(event) => setCountry(event.target.value)} onKeyDown={(event) => {
+                          if (event.key === 'Enter' && country.trim()) {
+                            event.preventDefault();
+                            setStep(1);
+                          }
+                        }} placeholder="e.g. Italy, Japan, India" />
+                      </div>
+                      <button type="button" className="primary-action" disabled={country.trim().length < 2} onClick={() => setStep(1)}>
+                        Shape the trip <ArrowRight size={17} />
+                      </button>
+                    </div>
+                  )}
+
+                  {step === 1 && (
+                    <div>
+                      <p className="step-kicker">THE FEEL OF IT</p>
+                      <h2>What draws you in?</h2>
+                      <p className="step-copy">Pick a few sparks. Skip this step if you’d rather be surprised.</p>
+                      <div className="vibe-grid">
+                        {TRIP_VIBES.map((vibe) => {
+                          const selected = vibes.includes(vibe.value);
+                          return (
+                            <button key={vibe.value} type="button" aria-pressed={selected} onClick={() => toggleVibe(vibe.value)} className={`vibe-option vibe-${vibe.color} ${selected ? 'vibe-selected' : ''}`}>
+                              <span className="vibe-icon">{vibe.icon}</span>
+                              <span>{vibe.label}</span>
+                              {selected && <Check className="vibe-check" size={14} />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="dietary-section">
+                        <div className="subsection-heading"><Leaf size={15} /><span>Anything we should know about food?</span><span className="optional-label">OPTIONAL</span></div>
+                        <div className="dietary-options">
+                          {DIETARY_OPTIONS.map((option) => {
+                            const selected = dietary.includes(option.value);
+                            return (
+                              <button type="button" aria-pressed={selected} className={`dietary-option ${selected ? 'dietary-selected' : ''}`} key={option.value} onClick={() => toggleDiet(option.value)}>
+                                <span>{option.icon}</span>{option.label}{selected && <Check size={13} />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="wizard-actions">
+                        <button type="button" className="back-action" onClick={() => setStep(0)}><ArrowLeft size={16} /> Back</button>
+                        <button type="button" className="primary-action" onClick={() => setStep(2)}>
+                          {vibes.length || dietary.length ? 'Add trip details' : 'Skip for now'} <ArrowRight size={17} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {step === 2 && (
+                    <div>
+                      <p className="step-kicker">MAKE IT YOURS</p>
+                      <h2>Set the rhythm.</h2>
+                      <p className="step-copy">A few details help us get the shape of your days right.</p>
+
+                      <fieldset className="form-fieldset">
+                        <legend className="field-label">WHAT ARE YOU CELEBRATING?</legend>
+                        <div className="occasion-grid">
+                          {OCCASION_OPTIONS.map((option) => (
+                            <button key={option.value} type="button" aria-pressed={occasion === option.value} className={`occasion-option ${occasion === option.value ? 'option-selected' : ''}`} onClick={() => setOccasion(option.value)}>
+                              <span>{option.icon}</span>{option.label}
+                            </button>
+                          ))}
+                        </div>
+                      </fieldset>
+
+                      <fieldset className="form-fieldset pace-fieldset">
+                        <legend className="field-label">YOUR PACE</legend>
+                        <div className="pace-grid">
+                          {PACE_OPTIONS.map((option) => (
+                            <button key={option.value} type="button" aria-pressed={pace === option.value} className={`pace-option ${pace === option.value ? 'option-selected' : ''}`} onClick={() => setPace(option.value)}>
+                              <span className="pace-icon">{option.icon}</span><span className="pace-title">{option.label}</span><span className="pace-description">{option.description}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </fieldset>
+
+                      <fieldset className="form-fieldset date-fieldset">
+                        <legend className="field-label"><CalendarDays size={14} /> WHEN ARE YOU GOING?</legend>
+                        <div className="date-grid">
+                          <label className="date-input"><span>FROM</span><input type="date" min={todayAsInputValue()} value={startDate} onChange={(event) => {
+                            setStartDate(event.target.value);
+                            if (endDate && event.target.value && endDate < event.target.value) setEndDate('');
+                          }} /></label>
+                          <label className="date-input"><span>TO</span><input type="date" min={startDate || todayAsInputValue()} value={endDate} onChange={(event) => setEndDate(event.target.value)} /></label>
+                        </div>
+                        <p className="duration-readout">{duration ? <><strong>{duration.days} Days</strong><span>/</span><strong>{duration.nights} Nights</strong></> : 'Choose your dates to see trip length'}</p>
+                      </fieldset>
+
+                      {error && <p className="form-error" role="alert">{error}</p>}
+                      <div className="wizard-actions">
+                        <button type="button" className="back-action" onClick={() => setStep(1)} disabled={isLoading}><ArrowLeft size={16} /> Back</button>
+                        <button type="button" className="primary-action" disabled={!occasion || !pace || !duration || isLoading} onClick={submitPlan}>
+                          {isLoading ? <><span className="button-spinner" /> Finding your places</> : <>Find my cities <Sparkles size={16} /> </>}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            <aside className="trip-sidebar" aria-label="Trip details summary">
+              <div className="sidebar-topline"><Plane size={15} /><span>YOUR TRIP, TAKING SHAPE</span></div>
+              <div className="sidebar-destination">
+                <span>GOING TO</span>
+                <strong>{country || 'Somewhere wonderful'}</strong>
+              </div>
+              <div className="sidebar-divider" />
+              <div className="sidebar-detail"><span>TRIP FEEL</span><p>{vibes.length ? vibes.map((value) => TRIP_VIBES.find((vibe) => vibe.value === value)?.label).join(' · ') : 'Open to discovery'}</p></div>
+              <div className="sidebar-detail"><span>FOOD</span><p>{dietary.length ? dietary.join(', ') : 'No restrictions noted'}</p></div>
+              <div className="sidebar-detail"><span>DATES</span><p>{duration ? `${duration.days} days / ${duration.nights} nights` : 'Your dates will go here'}</p></div>
+              <div className="sidebar-stamp"><Utensils size={16} /><span>Made for your<br />kind of curious.</span></div>
+            </aside>
+          </section>
+        ) : (
+          <section className="results-view">
+            <div className="results-heading">
+              <div>
+                <p className="eyebrow"><Sparkles size={14} /> YOUR FIRST DRAFT</p>
+                <h1>A little more <em>{recommendations.tripSummary.country}.</em></h1>
+                <p className="results-subtitle">{recommendations.tripSummary.days} days / {recommendations.tripSummary.nights} nights <span>·</span> {recommendations.tripSummary.pace.replaceAll('_', ' ')} pace <span>·</span> {recommendations.tripSummary.occasion.replaceAll('_', ' ')}</p>
+              </div>
+              <button type="button" className="edit-plan-button" onClick={resetPlan}><ArrowLeft size={15} /> Edit trip</button>
+            </div>
+
+            <div className="results-layout">
+              <div className="city-results-column">
+                <div className="results-label"><span>01</span> CITIES THAT FIT YOUR TRIP <span className="results-count">{recommendations.recommendedCities.length} PLACES</span></div>
+                <div className="city-grid">
+                  {recommendations.recommendedCities.map((city, index) => (
+                    <CityCard key={`${city.cityName}-${index}`} city={city} country={recommendations.tripSummary.country} index={index} place={cityPlaces[city.cityName]} active={focusedCityData?.cityName === city.cityName} onHover={() => setFocusedCity(city.cityName)} onOpen={() => setSelectedCity(city.cityName)} />
+                  ))}
+                </div>
+              </div>
+              <aside className="map-column">
+                <div className="results-label"><span>02</span> THE LAY OF THE LAND</div>
+                <TripMap
+                  cities={recommendations.recommendedCities}
+                  focusedCity={focusedCityData}
+                  detailCity={selectedCityData}
+                  onCitySelect={(city) => setSelectedCity(city.cityName)}
+                  onCityPlaces={setCityPlaces}
+                  onAttractionPlaces={setAttractionPlaces}
+                />
+                <div className="map-selection-note"><span className="selection-pulse" /> Hover a city to find it on the map</div>
+              </aside>
+            </div>
+
+            <div className="results-footer">
+              <div><span className="footer-mark">W.</span><p>Built around {vibes.length ? vibes.map((value) => TRIP_VIBES.find((vibe) => vibe.value === value)?.label.toLowerCase()).join(' and ') : 'your next adventure'}.</p></div>
+              <button type="button" className="text-action" onClick={resetPlan}>Start another trip <ArrowRight size={15} /></button>
+            </div>
+            <CityDetailDialog city={selectedCityData} cityPlace={selectedCityData ? cityPlaces[selectedCityData.cityName] : undefined} attractionPlaces={attractionPlaces} onClose={() => setSelectedCity(null)} />
+          </section>
+        )}
+        <footer className="site-footer"><span>WAYFARER · TRAVEL, WITH INTENTION</span><span>YOUR DETAILS STAY YOURS</span></footer>
+      </div>
+    </main>
+  );
+}

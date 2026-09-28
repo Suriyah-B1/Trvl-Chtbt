@@ -11,7 +11,7 @@ import { getDestinationFactProvider } from '@/src/lib/destination-facts/provider
 import { DestinationFactService } from '@/src/lib/destination-facts/normalization-service';
 import { createCandidateExplanation, generateDestinationRecommendations, toDestinationCards } from '@/src/lib/destinations/recommendation-service';
 import { getDestinationProvider } from '@/src/lib/destinations/provider';
-import { interactionSchema, applySelectionAndMerge, mapPlanningDecisionToInteraction, validateSelectionForInteraction } from '@/src/lib/interaction/interaction-service';
+import { INTERACTION_OPTIONS, interactionSchema, applySelectionAndMerge, mapPlanningDecisionToInteraction, validateSelectionForInteraction } from '@/src/lib/interaction/interaction-service';
 import { createTripItinerary } from '@/src/lib/itinerary/itinerary-engine';
 import { createPlanningDecision } from '@/src/lib/planning/planning-engine';
 import { mergeTravelState } from '@/src/lib/travel-state/merge';
@@ -202,6 +202,37 @@ export async function POST(request: Request) {
       const nextCards = nextRecommendation
         ? await createCardsWithClimate(nextRecommendation, result.nextState, planningContradictions)
         : [];
+      let destinationGuide: string | undefined;
+      if (nextDecision.action === 'recommend_destinations' && parsedInteraction.field === 'interests') {
+        const destination = result.nextState.destination_country
+          ?? result.nextState.selected_destination
+          ?? result.nextState.destination_region;
+        const selectedInterests = result.nextState.interests ?? [];
+        const experiences = selectedInterests.map((value) => {
+          const option = INTERACTION_OPTIONS.interests.find((item) => item.value === value);
+          return option ? { value, label: option.label } : undefined;
+        });
+
+        if (!destination || experiences.length === 0 || experiences.some((experience) => !experience)) {
+          throw new Error('A destination and valid selected experience are required before recommendations can be generated.');
+        }
+
+        const provider = getAIProvider();
+        if (!provider.generateDestinationGuide) {
+          throw new Error('The configured AI provider cannot generate destination recommendations.');
+        }
+
+        destinationGuide = await provider.generateDestinationGuide({
+          destination,
+          destinationRegion: result.nextState.destination_region,
+          experiences: experiences.filter((experience): experience is NonNullable<typeof experience> => Boolean(experience)),
+          tripDuration: result.nextState.trip_duration,
+          travelerType: result.nextState.traveler_type,
+          pace: result.nextState.pace,
+          budget: result.nextState.budget,
+          activities: result.nextState.activities,
+        });
+      }
       const nextInteraction = mapPlanningDecisionToInteraction(
         nextDecision,
         result.nextState,
@@ -226,7 +257,8 @@ export async function POST(request: Request) {
             ? selectedSuitability
               ? createClimateExplanation(selectedDestinationName, selectedClimate, selectedSuitability)
               : createDestinationExplanation(selectedDestinationName, result.nextState.interests?.[0], selectedDestinationFacts)
-            : 'I’ve updated that selection and am narrowing the plan down.',
+            : destinationGuide
+              ?? 'I’ve updated that selection and am narrowing the plan down.',
       });
 
       sessionStore.updateSession(session.sessionId, (current) => ({

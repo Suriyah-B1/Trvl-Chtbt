@@ -272,3 +272,136 @@ describe('OpenAIProvider Gemini response shape handling', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('OpenAIProvider destination guide context', () => {
+  const experiences = [
+    { value: 'culture_and_history', label: 'Culture & History' },
+    { value: 'adventure', label: 'Adventure' },
+    { value: 'food_and_drink', label: 'Food & Drink' },
+    { value: 'beach_and_water', label: 'Beach & Water' },
+    { value: 'photography', label: 'Photography' },
+  ];
+
+  it.each(experiences)('sends India with the selected $label experience', async (experience) => {
+    let requestBody: { messages: Array<{ role: string; content: string }> } | undefined;
+    const fetchImpl = vi.fn(async (_input: string, init?: RequestInit) => {
+      requestBody = JSON.parse(String(init?.body)) as typeof requestBody;
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: `Recommendations focused on ${experience.label} in India.` } }],
+      }), { status: 200 });
+    });
+    const provider = new OpenAIProvider('test-secret', 'gemini-test-model', fetchImpl);
+
+    const guide = await provider.generateDestinationGuide!({
+      destination: 'India',
+      experiences: [experience],
+      tripDuration: '5',
+    });
+
+    expect(requestBody?.messages[1]?.content).toContain('"destination":"India"');
+    expect(requestBody?.messages[1]?.content).toContain(experience.value);
+    expect(requestBody?.messages[1]?.content).toContain(experience.label);
+    expect(requestBody?.messages[1]?.content).toContain('5');
+    expect(guide).toContain(experience.label);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call Gemini without both destination and experience', async () => {
+    const fetchImpl = vi.fn();
+    const provider = new OpenAIProvider('test-secret', 'gemini-test-model', fetchImpl);
+
+    await expect(provider.generateDestinationGuide!({ destination: 'India', experiences: [] })).rejects.toThrow(
+      'require a destination and at least one selected experience',
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('OpenAIProvider structured trip recommendations', () => {
+  it('sends the complete travel brief and parses structured city and attraction results', async () => {
+    const output = {
+      tripSummary: { country: 'India', days: 5, nights: 4, occasion: 'honeymoon', pace: 'balanced' },
+      recommendedCities: [{
+        cityName: 'Jaipur',
+        searchQuery: 'Jaipur India heritage city',
+        matchReason: 'Its forts and palaces fit a culture-focused trip.',
+        summary: 'A historic city with Rajput architecture.',
+        recommendedAttractions: [{
+          name: 'Amber Fort',
+          searchQuery: 'Amber Fort Jaipur',
+          category: 'Culture & History',
+          description: 'A hilltop fort and palace complex.',
+        }],
+      }],
+    };
+    let sentBody: { messages: Array<{ role: string; content: string }>; response_format: unknown } | undefined;
+    const fetchImpl = vi.fn(async (_input: string, init?: RequestInit) => {
+      sentBody = JSON.parse(String(init?.body)) as typeof sentBody;
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify(output) } }],
+      }), { status: 200 });
+    });
+    const provider = new OpenAIProvider('test-secret', 'gemini-test-model', fetchImpl);
+
+    const result = await provider.generateTripRecommendations!({
+      country: 'India',
+      vibes: ['culture_and_history'],
+      dietary: ['vegetarian'],
+      occasion: 'honeymoon',
+      pace: 'balanced',
+      startDate: '2026-10-01',
+      endDate: '2026-10-05',
+    });
+
+    expect(sentBody?.messages[1]?.content).toContain('India');
+    expect(sentBody?.messages[1]?.content).toContain('Culture & History');
+    expect(sentBody?.messages[1]?.content).toContain('vegetarian');
+    expect(sentBody?.response_format).toBeDefined();
+    expect(result.recommendedCities[0]?.cityName).toBe('Jaipur');
+    expect(result.recommendedCities[0]?.recommendedAttractions[0]?.name).toBe('Amber Fort');
+  });
+
+  it.each([
+    { value: 'culture_and_history', label: 'Culture & History' },
+    { value: 'adventure', label: 'Adventure' },
+    { value: 'food_and_drink', label: 'Food & Drink' },
+    { value: 'beach_and_water', label: 'Beach & Water' },
+    { value: 'photography', label: 'Photography' },
+  ] as const)('passes the selected $label vibe to Gemini', async ({ value, label }) => {
+    const output = {
+      tripSummary: { country: 'India', days: 5, nights: 4, occasion: 'just_a_vacation', pace: 'balanced' },
+      recommendedCities: [{
+        cityName: 'Jaipur',
+        searchQuery: 'Jaipur India',
+        matchReason: `${label} in India`,
+        summary: 'A city worth exploring.',
+        recommendedAttractions: [{
+          name: 'City Palace',
+          searchQuery: 'City Palace Jaipur',
+          category: label,
+          description: 'An attraction in India.',
+        }],
+      }],
+    };
+    let prompt = '';
+    const provider = new OpenAIProvider('test-secret', 'gemini-test-model', vi.fn(async (_input: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
+      prompt = body.messages[1]?.content ?? '';
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(output) } }] }), { status: 200 });
+    }));
+
+    await provider.generateTripRecommendations!({
+      country: 'India',
+      vibes: [value],
+      dietary: [],
+      occasion: 'just_a_vacation',
+      pace: 'balanced',
+      startDate: '2026-10-20',
+      endDate: '2026-10-24',
+    });
+
+    expect(prompt).toContain('India');
+    expect(prompt).toContain(value);
+    expect(prompt).toContain(label);
+  });
+});

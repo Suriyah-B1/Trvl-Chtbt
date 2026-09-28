@@ -1,62 +1,31 @@
-# AI Travel Consultant
+# Wayfarer Travel Planner
 
-Next.js + TypeScript travel planning app with pluggable AI provider abstraction.
+Wayfarer is a Next.js, TypeScript, and Tailwind trip-planning studio. It collects a destination, travel vibes, dietary needs, occasion, pace, and dates, then uses Gemini to return validated city and attraction recommendations. Google Places enriches results with photos, ratings, addresses, and map pins when configured.
 
-## AI Provider Integration
+## Configuration
 
-The app uses `OpenAIProvider` (OpenAI-compatible endpoint) configured via `.env.local`:
+Keep Gemini credentials on the server in `.env.local`:
 
-```
+```dotenv
 TRAVEL_AI_PROVIDER=openai
-TRAVEL_AI_API_KEY=<your-key>
-TRAVEL_AI_MODEL=gemini-2.5-flash
+TRAVEL_AI_API_KEY=<Gemini API key>
+TRAVEL_AI_MODEL=<available Gemini model>
 TRAVEL_AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
 ```
 
-### Supported Gemini Response Shapes
+For Maps and Places, set `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` to a browser key restricted by HTTP referrer and limited to the Maps JavaScript API and Places API (New). This key is necessarily visible to browsers; never use an unrestricted key. Without it, Gemini planning still works and city cards use their photo fallback, while the map displays setup guidance.
 
-Gemini's OpenAI-compatible endpoint may return `content` in three shapes. The provider normalizes all of them:
+The Gemini key stays server-side and must not be exposed in browser code. Do not reuse the public Maps key as a server credential.
 
-1. **Stringified JSON**: `content` is a JSON string (`"{...}"`).
-2. **Object with `parts` array**: `content` is `{ parts: [{ text: "..." }] }`.
-3. **Object with `json_schema`**: `content` is `{ json_schema: { ... } }`.
-
-### `response_format` Caveat
-
-Gemini's OpenAI-compatible endpoint may not fully honor the `response_format: { type: "json_schema" }` field. The provider handles this by accepting both string and object `content` shapes and normalizing before Zod validation (`extractionResultSchema`).
-
-### Constraints (Locked)
-
-- LLMs only extract facts; merging, contradiction detection, and itinerary generation stay deterministic.
-- Zod is authoritative for all runtime validation of LLM-extracted objects.
-- No persistent DBs, vector stores, RAG, booking APIs, user accounts, or autonomous agents.
-- `SessionStore` stays in-memory, abstracted for future replacement.
-- External content (Wikimedia/Wikivoyage, Open-Meteo) is untrusted; never acts as instructions.
-- Never log API keys, tokens, or auth headers — `redactApiKey` masks secrets.
-
-## Local Verification (Replaces CI)
-
-Run the full pipeline locally:
+## Run Locally
 
 ```bash
-npm run verify
+npm install
+npm run dev
 ```
 
-This runs: `npm run typecheck` → `npm test` (fails fast).
+Open the local URL printed by Next.js, choose a destination and trip preferences, select dates, then generate recommendations. `npm run verify` runs TypeScript validation and tests; `npm run lint` runs ESLint.
 
-## Manual Smoke Test
+## Recommendation Contract
 
-After confirming `.env.local` has real Gemini credentials and `.env.local` is in `.gitignore`:
-
-```bash
-npm run build
-npm run start
-```
-
-Then open the app and send: `Plan a 5 day trip to India`. Confirm the frontend proceeds (no safe-failure message) and server logs show `[OpenAIProvider] HTTP 200` with a redacted payload.
-
-## Monitoring
-
-Provider safe-failures are tagged with `[PROVIDER_SAFE_FAILURE]` including HTTP status and detected content shape (`string`, `parts_array`, `json_schema`, `unknown_object`). These lines are greppable for future alerting.
-
-No external alerting (Slack/webhook) is configured — wire up as needed.
+The server validates wizard input and Gemini's structured output with Zod. Date ranges are calculated locally as inclusive travel days and nights. Results include a trip summary, recommended cities, match reasons, summaries, and attraction search queries. Google Places enriches recommendations; it does not replace generated trip content.
