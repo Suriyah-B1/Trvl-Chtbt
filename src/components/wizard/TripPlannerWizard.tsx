@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Compass, Leaf, MapPinned, Plane, Sparkles, Utensils } from 'lucide-react';
 
@@ -9,11 +9,24 @@ import CityDetailDialog from '@/src/components/cards/CityDetailDialog';
 import StateCard from '@/src/components/cards/StateCard';
 import TripMap, { type PlaceDetails } from '@/src/components/map/TripMap';
 import { DIETARY_OPTIONS, OCCASION_OPTIONS, PACE_OPTIONS, TRIP_VIBES } from '@/src/lib/trip-planner/options';
-import type { TripRecommendations, TripRequest } from '@/src/lib/trip-planner/schema';
+import type { RecommendedState, TripContext, TripRecommendations, TripRequest } from '@/src/lib/trip-planner/schema';
 import { getPlaceDetails } from '@/src/services/google-places';
 
 const progressSteps = ['Destination', 'Your style', 'Trip details'];
 const dayMilliseconds = 86_400_000;
+
+type ConversationMessage = {
+  id: number;
+  sender: 'user' | 'ai';
+  text: string;
+  widget?: { type: 'STATE_CAROUSEL'; states: RecommendedState[] } | null;
+};
+
+const initialConversation: ConversationMessage[] = [{
+  id: 1,
+  sender: 'ai',
+  text: 'Tell me where you’re going and what you have in mind. You can use the planner or just describe the trip.',
+}];
 
 function tripLength(startDate: string, endDate: string): { days: number; nights: number } | null {
   if (!startDate || !endDate) {
@@ -23,6 +36,12 @@ function tripLength(startDate: string, endDate: string): { days: number; nights:
   return nights >= 0 ? { days: nights + 1, nights } : null;
 }
 
+function endDateForTripLength(startDate: string, days: number): string {
+  const date = new Date(`${startDate}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days - 1);
+  return date.toISOString().slice(0, 10);
+}
+
 function todayAsInputValue(): string {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -30,13 +49,10 @@ function todayAsInputValue(): string {
 
 export default function TripPlannerWizard() {
   const [step, setStep] = useState(0);
-  const [country, setCountry] = useState('');
-  const [vibes, setVibes] = useState<TripRequest['vibes']>([]);
-  const [dietary, setDietary] = useState<TripRequest['dietary']>([]);
-  const [occasion, setOccasion] = useState<TripRequest['occasion'] | ''>('');
-  const [pace, setPace] = useState<TripRequest['pace'] | ''>('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [tripContext, setTripContext] = useState<TripContext>({ vibes: [], dietary: [] });
+  const [messages, setMessages] = useState<ConversationMessage[]>(initialConversation);
+  const [chatInput, setChatInput] = useState('');
+  const [isChatSending, setIsChatSending] = useState(false);
   const [recommendations, setRecommendations] = useState<TripRecommendations | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -47,6 +63,37 @@ export default function TripPlannerWizard() {
   const [statePlaces, setStatePlaces] = useState<Record<string, PlaceDetails>>({});
   const [cityPlaces, setCityPlaces] = useState<Record<string, PlaceDetails>>({});
   const [attractionPlaces, setAttractionPlaces] = useState<Record<string, PlaceDetails>>({});
+
+  const country = tripContext.country ?? '';
+  const vibes = tripContext.vibes ?? [];
+  const dietary = tripContext.dietary ?? [];
+  const occasion = tripContext.occasion ?? '';
+  const pace = tripContext.pace ?? '';
+  const startDate = tripContext.startDate ?? '';
+  const endDate = tripContext.endDate ?? '';
+  const setCountry = (value: string) => setTripContext((current) => ({ ...current, country: value }));
+  const setOccasion = (value: TripContext['occasion'] | '') => setTripContext((current) => ({ ...current, occasion: value || undefined }));
+  const setPace = (value: TripContext['pace'] | '') => setTripContext((current) => ({ ...current, pace: value || undefined }));
+  const setStartDate = (value: string) => setTripContext((current) => {
+    const nextEndDate = value && current.tripDurationDays
+      ? endDateForTripLength(value, current.tripDurationDays)
+      : current.endDate;
+    const nextDuration = value && nextEndDate ? tripLength(value, nextEndDate)?.days : undefined;
+    return {
+      ...current,
+      startDate: value || undefined,
+      endDate: nextEndDate,
+      tripDurationDays: nextDuration ?? current.tripDurationDays,
+    };
+  });
+  const setEndDate = (value: string) => setTripContext((current) => {
+    const nextDuration = current.startDate && value ? tripLength(current.startDate, value)?.days : undefined;
+    return {
+      ...current,
+      endDate: value || undefined,
+      tripDurationDays: nextDuration ?? current.tripDurationDays,
+    };
+  });
 
   const duration = useMemo(() => tripLength(startDate, endDate), [startDate, endDate]);
   const selectedState = recommendations?.recommendedStates.find((state) => state.stateName === selectedStateName) ?? null;
@@ -74,11 +121,68 @@ export default function TripPlannerWizard() {
   }, [recommendations]);
 
   const toggleVibe = (value: TripRequest['vibes'][number]) => {
-    setVibes((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
+    setTripContext((current) => ({
+      ...current,
+      vibes: (current.vibes ?? []).includes(value)
+        ? (current.vibes ?? []).filter((item) => item !== value)
+        : [...(current.vibes ?? []), value],
+    }));
   };
 
   const toggleDiet = (value: TripRequest['dietary'][number]) => {
-    setDietary((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
+    setTripContext((current) => ({
+      ...current,
+      dietary: (current.dietary ?? []).includes(value)
+        ? (current.dietary ?? []).filter((item) => item !== value)
+        : [...(current.dietary ?? []), value],
+    }));
+  };
+
+  const handleFreeTextSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const messageText = chatInput.trim();
+    if (!messageText || isChatSending || isLoading) return;
+
+    setChatInput('');
+    setIsChatSending(true);
+    setMessages((current) => [...current, { id: Date.now(), sender: 'user', text: messageText }]);
+    try {
+      const response = await fetch('/api/trip-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageText, tripContext }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(typeof result.error === 'string' ? result.error : 'Unable to update trip details.');
+      }
+
+      const nextContext = result.tripContext as TripContext;
+      setTripContext(nextContext);
+      setStep(result.activeStep === 'DESTINATION' ? 0 : result.activeStep === 'STYLE' ? 1 : 2);
+      if (result.uiWidget?.type === 'STATE_CAROUSEL' && Array.isArray(result.recommendedStates)) {
+        const tripRecommendations = {
+          tripDetails: result.tripDetails,
+          recommendedStates: result.recommendedStates,
+        } as TripRecommendations;
+        const widget = { type: 'STATE_CAROUSEL' as const, states: result.uiWidget.states as RecommendedState[] };
+        setRecommendations(tripRecommendations);
+        setStatePlaces({});
+        setSelectedStateName(null);
+        setSelectedCity(null);
+        setMessages((current) => [...current, { id: Date.now() + 1, sender: 'ai', text: result.messageText, widget }]);
+      } else {
+        setMessages((current) => [...current, { id: Date.now() + 1, sender: 'ai', text: result.messageText }]);
+      }
+    } catch {
+      setMessages((current) => [...current, {
+        id: Date.now() + 1,
+        sender: 'ai',
+        text: 'I couldn’t read that trip detail right now. Your existing trip context is unchanged; please try again.',
+      }]);
+    } finally {
+      setIsChatSending(false);
+    }
   };
 
   const submitPlan = async () => {
@@ -87,7 +191,19 @@ export default function TripPlannerWizard() {
     }
     setError('');
     setIsLoading(true);
-    const request: TripRequest = { country: country.trim(), vibes, dietary, occasion, pace, startDate, endDate };
+    const request: TripRequest = {
+      country: country.trim(),
+      region: tripContext.region,
+      vibes,
+      dietary,
+      travelerType: tripContext.travelerType,
+      occasion,
+      pace,
+      startDate,
+      endDate,
+    };
+    const summary = `${request.country}${request.region ? `, ${request.region}` : ''}${vibes.length ? `; ${vibes.join(', ')}` : ''}`;
+    setMessages((current) => [...current, { id: Date.now(), sender: 'user', text: summary }]);
 
     try {
       const response = await fetch('/api/trip-recommendations', {
@@ -99,7 +215,17 @@ export default function TripPlannerWizard() {
       if (!response.ok) {
         throw new Error(typeof result.error === 'string' ? result.error : 'Your trip could not be planned right now.');
       }
-      setRecommendations(result as TripRecommendations);
+      const nextRecommendations = {
+        tripDetails: result.tripDetails,
+        recommendedStates: result.recommendedStates,
+      } as TripRecommendations;
+      setRecommendations(nextRecommendations);
+      setMessages((current) => [...current, {
+        id: Date.now() + 1,
+        sender: 'ai',
+        text: result.messageText,
+        widget: result.uiWidget,
+      }]);
       setStatePlaces({});
       setSelectedStateName(null);
       setFocusedStateName(null);
@@ -109,6 +235,11 @@ export default function TripPlannerWizard() {
       setAttractionPlaces({});
     } catch {
       setError('We couldn’t reach your travel planner just now. Your trip details are saved here. Try again in a moment.');
+      setMessages((current) => [...current, {
+        id: Date.now() + 1,
+        sender: 'ai',
+        text: 'I couldn’t generate those recommendations right now. Your trip context is saved; please retry.',
+      }]);
     } finally {
       setIsLoading(false);
     }
@@ -116,6 +247,7 @@ export default function TripPlannerWizard() {
 
   const resetPlan = () => {
     setRecommendations(null);
+    setMessages(initialConversation);
     setStatePlaces({});
     setSelectedStateName(null);
     setFocusedStateName(null);
@@ -261,7 +393,7 @@ export default function TripPlannerWizard() {
                           }} /></label>
                           <label className="date-input"><span>TO</span><input type="date" min={startDate || todayAsInputValue()} value={endDate} onChange={(event) => setEndDate(event.target.value)} /></label>
                         </div>
-                        <p className="duration-readout">{duration ? <><strong>{duration.days} Days</strong><span>/</span><strong>{duration.nights} Nights</strong></> : 'Choose your dates to see trip length'}</p>
+                        <p className="duration-readout">{duration ? <><strong>{duration.days} Days</strong><span>/</span><strong>{duration.nights} Nights</strong></> : tripContext.tripDurationDays ? <><strong>{tripContext.tripDurationDays} Days</strong><span>·</span><strong>{tripContext.travelMonth ?? 'dates needed'}</strong></> : 'Choose your dates to see trip length'}</p>
                       </fieldset>
 
                       {error && <p className="form-error" role="alert">{error}</p>}
@@ -286,7 +418,7 @@ export default function TripPlannerWizard() {
               <div className="sidebar-divider" />
               <div className="sidebar-detail"><span>TRIP FEEL</span><p>{vibes.length ? vibes.map((value) => TRIP_VIBES.find((vibe) => vibe.value === value)?.label).join(' · ') : 'Open to discovery'}</p></div>
               <div className="sidebar-detail"><span>FOOD</span><p>{dietary.length ? dietary.join(', ') : 'No restrictions noted'}</p></div>
-              <div className="sidebar-detail"><span>DATES</span><p>{duration ? `${duration.days} days / ${duration.nights} nights` : 'Your dates will go here'}</p></div>
+              <div className="sidebar-detail"><span>DATES</span><p>{duration ? `${duration.days} days / ${duration.nights} nights` : tripContext.tripDurationDays ? `${tripContext.tripDurationDays} days${tripContext.travelMonth ? ` in ${tripContext.travelMonth}` : ''} · choose exact dates` : 'Your dates will go here'}</p></div>
               <div className="sidebar-stamp"><Utensils size={16} /><span>Made for your<br />kind of curious.</span></div>
             </aside>
           </section>
@@ -357,6 +489,39 @@ export default function TripPlannerWizard() {
             <CityDetailDialog city={selectedCityData} cityPlace={selectedCityData ? cityPlaces[selectedCityData.cityName] : undefined} attractionPlaces={attractionPlaces} onClose={() => setSelectedCity(null)} />
           </section>
         )}
+        <section className="conversation-panel" aria-label="Trip conversation">
+          <div className="conversation-heading"><span>TRIP NOTES</span><span>{messages.length} messages</span></div>
+          <div className="conversation-messages" aria-live="polite">
+            {messages.map((message) => (
+              <article className={`conversation-message conversation-${message.sender}`} key={message.id}>
+                <span className="conversation-sender">{message.sender === 'ai' ? 'WAYFARER' : 'YOU'}</span>
+                <p>{message.text}</p>
+                {message.widget?.type === 'STATE_CAROUSEL' && (
+                  <div className="conversation-widget" aria-label="Recommended states">
+                    {message.widget.states.map((state) => (
+                      <button type="button" key={state.stateName} onClick={() => {
+                        setSelectedStateName(state.stateName);
+                        setSelectedCity(null);
+                      }}>{state.stateName} <ArrowRight size={13} /></button>
+                    ))}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+          <form className="conversation-composer" onSubmit={handleFreeTextSubmit}>
+            <input
+              aria-label="Add a trip detail"
+              value={chatInput}
+              onChange={(event) => setChatInput(event.target.value)}
+              placeholder="Add a detail, like “Rajasthan for 5 days in December”"
+              disabled={isChatSending || isLoading}
+            />
+            <button type="submit" disabled={!chatInput.trim() || isChatSending || isLoading} aria-label="Send trip detail">
+              {isChatSending ? <span className="button-spinner" /> : <ArrowRight size={17} />}
+            </button>
+          </form>
+        </section>
         <footer className="site-footer"><span>WAYFARER · TRAVEL, WITH INTENTION</span><span>YOUR DETAILS STAY YOURS</span></footer>
       </div>
     </main>

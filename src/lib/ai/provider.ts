@@ -1,7 +1,7 @@
 import type { AIProvider, DestinationGuideContext } from './types';
 import { normalizeExtractionResult } from './extraction-schema';
-import { TRIP_RESPONSE_JSON_SCHEMA, tripRecommendationsSchema } from '../trip-planner/schema';
-import type { TripRequest, TripRecommendations } from '../trip-planner/schema';
+import { TRIP_CONTEXT_PATCH_JSON_SCHEMA, TRIP_RESPONSE_JSON_SCHEMA, tripContextPatchSchema, tripRecommendationsSchema } from '../trip-planner/schema';
+import type { TripContext, TripContextPatch, TripRequest, TripRecommendations } from '../trip-planner/schema';
 import { TRIP_VIBES } from '../trip-planner/options';
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -292,11 +292,13 @@ export class OpenAIProvider implements AIProvider {
   async generateTripRecommendations(request: TripRequest): Promise<TripRecommendations> {
     const context = {
       country: request.country,
+      region: request.region,
       vibes: request.vibes.map((value) => ({
         value,
         label: TRIP_VIBES.find((vibe) => vibe.value === value)?.label ?? value,
       })),
       dietaryPreferences: request.dietary,
+      travelerType: request.travelerType,
       occasion: request.occasion,
       pace: request.pace,
       startDate: request.startDate,
@@ -340,6 +342,38 @@ export class OpenAIProvider implements AIProvider {
     }
 
     return tripRecommendationsSchema.parse(parsed);
+  }
+
+  async extractTripContext(message: string, current: TripContext): Promise<TripContextPatch> {
+    const payload = await this.requestChatCompletion([
+      {
+        role: 'system',
+        content: 'Extract only travel preferences explicitly stated or unambiguously implied by the latest user message. Return a JSON object containing only updated fields, using the exact enum values in the schema. Infer a country from a clearly identified state/province only when geographically unambiguous (for example Rajasthan implies India). For a month without exact dates, return travelMonth and do not invent exact dates. For a duration like five days, return tripDurationDays. Do not repeat unchanged context fields.',
+      },
+      {
+        role: 'user',
+        content: JSON.stringify({ currentTripContext: current, latestMessage: message }),
+      },
+    ], {
+      type: 'json_schema',
+      json_schema: {
+        name: 'trip_context_updates',
+        strict: false,
+        schema: TRIP_CONTEXT_PATCH_JSON_SCHEMA,
+      },
+    });
+
+    const content = OpenAIProvider.getContentText(payload.choices?.[0]?.message?.content);
+    if (typeof content !== 'string') {
+      throw new Error('Configured AI provider returned no trip context updates.');
+    }
+
+    try {
+      return tripContextPatchSchema.parse(JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, '')));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Invalid trip context update.';
+      throw new Error(`Configured AI provider returned invalid trip context updates: ${reason}`);
+    }
   }
 }
 

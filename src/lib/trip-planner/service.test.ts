@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createTripRecommendations } from './service';
-import type { TripRecommendations, TripRequest } from './schema';
+import { createTripRecommendations, createTripFollowUp, getTripConversationStep, mergeTripContext } from './service';
+import type { TripContext, TripRecommendations, TripRequest } from './schema';
 
 const request: TripRequest = {
   country: 'Italy',
@@ -96,5 +96,40 @@ describe('trip recommendation service', () => {
     });
 
     expect(result.recommendedStates).toHaveLength(12);
+  });
+
+  it('accumulates free-text Rajasthan, duration, and month context and advances to experience selection', () => {
+    const initial: TripContext = { vibes: [], dietary: [] };
+    const next = mergeTripContext(initial, {
+      country: 'India',
+      region: 'Rajasthan',
+      tripDurationDays: 5,
+      travelMonth: 'December',
+    });
+
+    expect(next).toMatchObject({
+      country: 'India',
+      region: 'Rajasthan',
+      tripDurationDays: 5,
+      travelMonth: 'December',
+    });
+    expect(getTripConversationStep(next)).toBe('STYLE');
+    expect(createTripFollowUp(next)).toContain('What kinds of experiences');
+  });
+
+  it('treats a later exact date range as authoritative over an approximate free-text duration', () => {
+    const context = mergeTripContext({
+      country: 'India',
+      region: 'Rajasthan',
+      vibes: ['culture_and_history'],
+      dietary: [],
+      tripDurationDays: 5,
+      travelMonth: 'December',
+    }, {
+      startDate: '2026-12-10',
+      endDate: '2026-12-15',
+    });
+
+    expect(context).toMatchObject({ startDate: '2026-12-10', endDate: '2026-12-15', tripDurationDays: 6 });
   });
 });

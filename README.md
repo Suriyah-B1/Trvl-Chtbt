@@ -24,7 +24,7 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Next.js, choose a destination and trip preferences, select dates, then generate recommendations. `npm run verify` runs TypeScript validation and tests; `npm run lint` runs ESLint.
+Open the local URL printed by Next.js, choose a destination and trip preferences, select dates, then generate recommendations. The trip-notes composer also accepts free text such as “I want to visit Rajasthan for 5 days in December”; `/api/trip-chat` extracts only new facts, merges them into the current `tripContext`, and advances to the missing step. Completed chat turns and wizard submissions share the same `STATE_CAROUSEL` widget response. `npm run verify` runs TypeScript validation and tests; `npm run lint` runs ESLint.
 
 ## Recommendation Contract
 

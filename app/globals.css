@@ -172,3 +172,27 @@ button:disabled { cursor: not-allowed; }
   .state-reason { min-height: 0; }
 }
 
+.conversation-panel { margin: 0 0 28px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.conversation-heading { min-height: 38px; display: flex; align-items: center; justify-content: space-between; color: #819087; font-size: 8px; font-weight: 700; letter-spacing: .12em; }
+.conversation-heading span:last-child { color: #a4afa8; font-weight: 500; letter-spacing: 0; }
+.conversation-messages { max-height: 300px; overflow: auto; display: grid; gap: 9px; padding-bottom: 12px; }
+.conversation-message { max-width: min(760px, 92%); padding: 10px 12px; border: 1px solid #e0e7e1; border-radius: 5px; background: rgba(255,255,255,.72); }
+.conversation-user { justify-self: end; border-color: #cfddd4; background: #eaf1eb; }
+.conversation-sender { color: var(--green); font-size: 7px; font-weight: 700; letter-spacing: .13em; }
+.conversation-message p { margin: 4px 0 0; color: #3f5b51; font-size: 10px; line-height: 1.55; }
+.conversation-widget { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.conversation-widget button { min-height: 27px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border: 1px solid #cbd9d0; border-radius: 4px; background: white; color: var(--green); font-size: 9px; font-weight: 600; }
+.conversation-widget button:hover { border-color: var(--green); background: #eef5ef; }
+.conversation-composer { min-height: 48px; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 13px; border: 1px solid #cbd9d0; border-radius: 5px; background: rgba(255,255,255,.9); }
+.conversation-composer:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px rgba(34,104,88,.08); }
+.conversation-composer input { min-width: 0; flex: 1; border: 0; outline: 0; color: var(--ink); background: transparent; font-size: 10px; }
+.conversation-composer input::placeholder { color: #9aa69e; }
+.conversation-composer button { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 4px; color: white; background: var(--green); }
+.conversation-composer button:disabled { opacity: .4; }
+
+@media (max-width: 700px) {
+  .conversation-panel { margin-bottom: 18px; }
+  .conversation-message { max-width: 100%; }
+  .conversation-composer { min-height: 44px; }
+}
+

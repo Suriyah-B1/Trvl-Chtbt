@@ -416,3 +416,27 @@ describe('OpenAIProvider structured trip recommendations', () => {
     expect(prompt).toContain(label);
   });
 });
+
+describe('OpenAIProvider free-text trip context extraction', () => {
+  it('extracts a state, inferred country, duration, and month from one user turn', async () => {
+    let requestBody: { messages: Array<{ role: string; content: string }> } | undefined;
+    const provider = new OpenAIProvider('test-secret', 'gemini-test-model', vi.fn(async (_input: string, init?: RequestInit) => {
+      requestBody = JSON.parse(String(init?.body)) as typeof requestBody;
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({
+          country: 'India',
+          region: 'Rajasthan',
+          tripDurationDays: 5,
+          travelMonth: 'December',
+        }) } }],
+      }), { status: 200 });
+    }));
+
+    const updates = await provider.extractTripContext!('I want to visit Rajasthan for 5 days in December.', { vibes: [], dietary: [] });
+    const prompt = requestBody?.messages[1]?.content ?? '';
+
+    expect(updates).toEqual({ country: 'India', region: 'Rajasthan', tripDurationDays: 5, travelMonth: 'December' });
+    expect(prompt).toContain('I want to visit Rajasthan for 5 days in December.');
+    expect(prompt).toContain('"vibes":[]');
+  });
+});
