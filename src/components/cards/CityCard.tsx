@@ -3,8 +3,9 @@
 import { motion } from 'framer-motion';
 import { ArrowUpRight, MapPin, Sparkles } from 'lucide-react';
 
+import PlacePhoto from './PlacePhoto';
 import type { RecommendedCity } from '@/src/lib/trip-planner/schema';
-import type { PlaceDetails } from '@/src/components/map/TripMap';
+import type { PlaceDetails } from '@/src/services/google-places';
 
 type CityCardProps = {
   city: RecommendedCity;
@@ -29,21 +30,20 @@ export default function CityCard({ city, country, index, place, active, onHover,
       className={`city-card text-left ${active ? 'city-card-active' : ''}`}
       aria-label={`Explore ${city.cityName}`}
     >
-      <div className="city-card-photo" style={place?.photoUrl ? { backgroundImage: `linear-gradient(180deg, transparent 35%, rgba(12, 34, 31, .66)), url("${place.photoUrl}")` } : undefined}>
-        <span className="city-card-index">0{index + 1}</span>
+      <PlacePhoto photoUrl={place?.photoUrl} query={city.photoSearchQuery} className="city-card-photo">
+        <span className="city-card-index">{String(index + 1).padStart(2, '0')}</span>
         <span className="city-card-open" aria-hidden="true"><ArrowUpRight size={17} /></span>
-        {!place?.photoUrl && <span className="city-photo-fallback">{city.cityName.slice(0, 1)}</span>}
         <div className="city-photo-caption">
           <span><MapPin size={13} /> {place?.formattedAddress?.split(',').slice(-2).join(',').trim() || country}</span>
           <h3>{city.cityName}</h3>
         </div>
-      </div>
+      </PlacePhoto>
       <div className="city-card-body">
         <p className="city-match"><Sparkles size={14} /> A thoughtful match</p>
-        <p className="city-reason">{city.matchReason}</p>
-        <p className="city-summary">{city.summary}</p>
+        <p className="city-reason">{city.description}</p>
+        <p className="city-summary">{city.placesToVisit.slice(0, 3).map((placeToVisit) => placeToVisit.name).join(' · ')}</p>
         <div className="city-card-foot">
-          <span>{city.recommendedAttractions.length} places to explore</span>
+          <span>{city.placesToVisit.length} {city.placesToVisit.length === 1 ? 'place' : 'places'} to explore</span>
           {place?.rating ? <span className="place-rating">★ {place.rating.toFixed(1)}</span> : <span>Open city guide ↗</span>}
         </div>
       </div>

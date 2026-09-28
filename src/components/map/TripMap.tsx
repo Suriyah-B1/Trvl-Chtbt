@@ -3,19 +3,13 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
 import { MapPin, Navigation, Satellite } from 'lucide-react';
 
 import type { RecommendedCity } from '@/src/lib/trip-planner/schema';
+import { getPlaceDetails, loadGoogleMapsLibrary } from '@/src/services/google-places';
+import type { PlaceDetails } from '@/src/services/google-places';
 
-export type PlaceDetails = {
-  placeId?: string;
-  formattedAddress?: string;
-  rating?: number;
-  category?: string;
-  photoUrl?: string;
-  position?: { lat: number; lng: number };
-};
+export type { PlaceDetails } from '@/src/services/google-places';
 
 type TripMapProps = {
   cities: RecommendedCity[];
@@ -25,20 +19,6 @@ type TripMapProps = {
   onCityPlaces: (places: Record<string, PlaceDetails>) => void;
   onAttractionPlaces: (places: Record<string, PlaceDetails>) => void;
 };
-
-let configuredMapsKey: string | undefined;
-
-function placeToDetails(place: google.maps.places.Place): PlaceDetails {
-  const location = place.location?.toJSON();
-  return {
-    placeId: place.id,
-    formattedAddress: place.formattedAddress ?? undefined,
-    rating: place.rating ?? undefined,
-    category: place.types?.[0]?.replaceAll('_', ' '),
-    photoUrl: place.photos?.[0]?.getURI({ maxWidth: 1200, maxHeight: 800 }),
-    position: location,
-  };
-}
 
 export default function TripMap({ cities, focusedCity, detailCity, onCitySelect, onCityPlaces, onAttractionPlaces }: TripMapProps) {
   const mapElement = useRef<HTMLDivElement>(null);
@@ -61,13 +41,11 @@ export default function TripMap({ cities, focusedCity, detailCity, onCitySelect,
 
     async function initializeMap() {
       try {
-        if (configuredMapsKey !== apiKey) {
-          setOptions({ key: apiKey, v: 'weekly' });
-          configuredMapsKey = apiKey;
+        const library = await loadGoogleMapsLibrary('maps');
+        if (!library) {
+          return;
         }
-
-        const { Map } = await importLibrary('maps');
-        const { Place } = await importLibrary('places');
+        const { Map } = library;
         if (cancelled || !mapElement.current) {
           return;
         }
@@ -83,14 +61,10 @@ export default function TripMap({ cities, focusedCity, detailCity, onCitySelect,
         });
         mapInstance.current = map;
         const bounds = new google.maps.LatLngBounds();
-        const foundPlaces = await Promise.all(cities.map(async (city) => {
-          const result = await Place.searchByText({
-            textQuery: city.searchQuery,
-            fields: ['id', 'displayName', 'location', 'formattedAddress', 'photos', 'rating', 'types'],
-            maxResultCount: 1,
-          });
-          return { city, place: result.places[0] };
-        }));
+        const foundPlaces = await Promise.all(cities.map(async (city) => ({
+          city,
+          place: await getPlaceDetails(city.photoSearchQuery),
+        })));
 
         if (cancelled) {
           return;
@@ -98,12 +72,12 @@ export default function TripMap({ cities, focusedCity, detailCity, onCitySelect,
 
         const resolved: Record<string, PlaceDetails> = {};
         localMarkers = foundPlaces.flatMap(({ city, place }) => {
-          if (!place?.location) {
+          if (!place?.position) {
             return [];
           }
-          const position = place.location.toJSON();
+          const position = place.position;
           bounds.extend(position);
-          resolved[city.cityName] = placeToDetails(place);
+          resolved[city.cityName] = place;
           const marker = new google.maps.Marker({ map, position, title: city.cityName });
           marker.addListener('click', () => selectCity(city));
           return [marker];
@@ -158,15 +132,10 @@ export default function TripMap({ cities, focusedCity, detailCity, onCitySelect,
     let cancelled = false;
     async function loadAttractions() {
       try {
-        const { Place } = await importLibrary('places');
-        const found = await Promise.all(selectedCity.recommendedAttractions.map(async (attraction) => {
-          const result = await Place.searchByText({
-            textQuery: attraction.searchQuery,
-            fields: ['id', 'displayName', 'location', 'formattedAddress', 'photos', 'rating', 'types'],
-            maxResultCount: 1,
-          });
-          return [attraction.searchQuery, result.places[0] ? placeToDetails(result.places[0]) : {}] as const;
-        }));
+        const found = await Promise.all(selectedCity.placesToVisit.map(async (attraction) => [
+          attraction.photoSearchQuery,
+          await getPlaceDetails(attraction.photoSearchQuery) ?? {},
+        ] as const));
 
         if (!cancelled) {
           reportAttractionPlaces(Object.fromEntries(found));
@@ -215,7 +184,7 @@ export default function TripMap({ cities, focusedCity, detailCity, onCitySelect,
     <div className="map-shell">
       <div className="map-label"><Satellite size={15} /> CITY MAP <span>{cities.length} pins</span></div>
       <div className="map-canvas" ref={mapElement} />
-      <a className="map-link" href={`https://www.google.com/maps/search/${encodeURIComponent(cities.map((city) => city.searchQuery).join(' | '))}`} target="_blank" rel="noreferrer">
+      <a className="map-link" href={`https://www.google.com/maps/search/${encodeURIComponent(cities.map((city) => city.photoSearchQuery).join(' | '))}`} target="_blank" rel="noreferrer">
         <Navigation size={14} /> Open in Maps
       </a>
     </div>

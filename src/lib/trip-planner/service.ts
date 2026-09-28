@@ -17,7 +17,7 @@ export async function createTripRecommendations(
 
   return tripRecommendationsSchema.parse({
     ...generated,
-    tripSummary: {
+    tripDetails: {
       country: request.country,
       days: nights + 1,
       nights,

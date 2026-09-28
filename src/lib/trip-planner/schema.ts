@@ -54,37 +54,45 @@ export const tripRequestSchema = z.object({
 });
 
 export const tripRecommendationsSchema = z.object({
-  tripSummary: z.object({
+  tripDetails: z.object({
     country: z.string().trim().min(2).max(100),
     days: z.number().int().positive().max(365),
     nights: z.number().int().nonnegative().max(364),
     occasion: z.string().trim().min(1).max(100),
     pace: z.string().trim().min(1).max(100),
   }).strict(),
-  recommendedCities: z.array(z.object({
-    cityName: z.string().trim().min(1).max(100),
-    searchQuery: z.string().trim().min(1).max(200),
-    matchReason: z.string().trim().min(1).max(400),
-    summary: z.string().trim().min(1).max(500),
-    recommendedAttractions: z.array(z.object({
-      name: z.string().trim().min(1).max(150),
-      searchQuery: z.string().trim().min(1).max(200),
-      category: z.string().trim().min(1).max(100),
-      description: z.string().trim().min(1).max(400),
-    }).strict()).min(1).max(8),
-  }).strict()).min(1).max(8),
+  recommendedStates: z.array(z.object({
+    stateName: z.string().trim().min(1).max(100),
+    photoSearchQuery: z.string().trim().min(1).max(200),
+    matchReason: z.string().trim().min(1).max(500),
+    cities: z.array(z.object({
+      cityName: z.string().trim().min(1).max(100),
+      photoSearchQuery: z.string().trim().min(1).max(200),
+      description: z.string().trim().min(1).max(500),
+      placesToVisit: z.array(z.object({
+        name: z.string().trim().min(1).max(150),
+        photoSearchQuery: z.string().trim().min(1).max(200),
+        category: z.string().trim().min(1).max(100),
+        description: z.string().trim().min(1).max(400),
+        vibesMatched: z.array(z.string().trim().min(1).max(100)),
+        dietaryOptions: z.array(dietaryPreferenceSchema).optional(),
+      }).strict()).min(1),
+    }).strict()).min(1),
+  }).strict()).min(1),
 }).strict();
 
 export type TripRequest = z.infer<typeof tripRequestSchema>;
 export type TripRecommendations = z.infer<typeof tripRecommendationsSchema>;
-export type RecommendedCity = TripRecommendations['recommendedCities'][number];
-export type RecommendedAttraction = RecommendedCity['recommendedAttractions'][number];
+export type RecommendedState = TripRecommendations['recommendedStates'][number];
+export type RecommendedCity = RecommendedState['cities'][number];
+export type RecommendedPlace = RecommendedCity['placesToVisit'][number];
+export type RecommendedAttraction = RecommendedPlace;
 
 export const TRIP_RESPONSE_JSON_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    tripSummary: {
+    tripDetails: {
       type: 'object',
       additionalProperties: false,
       properties: {
@@ -96,34 +104,48 @@ export const TRIP_RESPONSE_JSON_SCHEMA = {
       },
       required: ['country', 'days', 'nights', 'occasion', 'pace'],
     },
-    recommendedCities: {
+    recommendedStates: {
       type: 'array',
       items: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          cityName: { type: 'string' },
-          searchQuery: { type: 'string' },
+          stateName: { type: 'string' },
+          photoSearchQuery: { type: 'string' },
           matchReason: { type: 'string' },
-          summary: { type: 'string' },
-          recommendedAttractions: {
+          cities: {
             type: 'array',
             items: {
               type: 'object',
               additionalProperties: false,
               properties: {
-                name: { type: 'string' },
-                searchQuery: { type: 'string' },
-                category: { type: 'string' },
+                cityName: { type: 'string' },
+                photoSearchQuery: { type: 'string' },
                 description: { type: 'string' },
+                placesToVisit: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: {
+                      name: { type: 'string' },
+                      photoSearchQuery: { type: 'string' },
+                      category: { type: 'string' },
+                      description: { type: 'string' },
+                      vibesMatched: { type: 'array', items: { type: 'string' } },
+                      dietaryOptions: { type: 'array', items: { type: 'string', enum: ['vegetarian', 'vegan', 'halal'] } },
+                    },
+                    required: ['name', 'photoSearchQuery', 'category', 'description', 'vibesMatched'],
+                  },
+                },
               },
-              required: ['name', 'searchQuery', 'category', 'description'],
+              required: ['cityName', 'photoSearchQuery', 'description', 'placesToVisit'],
             },
           },
         },
-        required: ['cityName', 'searchQuery', 'matchReason', 'summary', 'recommendedAttractions'],
+        required: ['stateName', 'photoSearchQuery', 'matchReason', 'cities'],
       },
     },
   },
-  required: ['tripSummary', 'recommendedCities'],
+  required: ['tripDetails', 'recommendedStates'],
 } as const;

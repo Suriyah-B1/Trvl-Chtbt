@@ -320,17 +320,22 @@ describe('OpenAIProvider destination guide context', () => {
 describe('OpenAIProvider structured trip recommendations', () => {
   it('sends the complete travel brief and parses structured city and attraction results', async () => {
     const output = {
-      tripSummary: { country: 'India', days: 5, nights: 4, occasion: 'honeymoon', pace: 'balanced' },
-      recommendedCities: [{
-        cityName: 'Jaipur',
-        searchQuery: 'Jaipur India heritage city',
+      tripDetails: { country: 'India', days: 5, nights: 4, occasion: 'honeymoon', pace: 'balanced' },
+      recommendedStates: [{
+        stateName: 'Rajasthan',
+        photoSearchQuery: 'Rajasthan famous palace',
         matchReason: 'Its forts and palaces fit a culture-focused trip.',
-        summary: 'A historic city with Rajput architecture.',
-        recommendedAttractions: [{
-          name: 'Amber Fort',
-          searchQuery: 'Amber Fort Jaipur',
-          category: 'Culture & History',
-          description: 'A hilltop fort and palace complex.',
+        cities: [{
+          cityName: 'Jaipur',
+          photoSearchQuery: 'Jaipur India heritage city',
+          description: 'A historic city with Rajput architecture.',
+          placesToVisit: [{
+            name: 'Amber Fort',
+            photoSearchQuery: 'Amber Fort Jaipur',
+            category: 'Culture & History',
+            description: 'A hilltop fort and palace complex.',
+            vibesMatched: ['Culture & History'],
+          }],
         }],
       }],
     };
@@ -357,8 +362,9 @@ describe('OpenAIProvider structured trip recommendations', () => {
     expect(sentBody?.messages[1]?.content).toContain('Culture & History');
     expect(sentBody?.messages[1]?.content).toContain('vegetarian');
     expect(sentBody?.response_format).toBeDefined();
-    expect(result.recommendedCities[0]?.cityName).toBe('Jaipur');
-    expect(result.recommendedCities[0]?.recommendedAttractions[0]?.name).toBe('Amber Fort');
+    expect(result.recommendedStates[0]?.stateName).toBe('Rajasthan');
+    expect(result.recommendedStates[0]?.cities[0]?.cityName).toBe('Jaipur');
+    expect(result.recommendedStates[0]?.cities[0]?.placesToVisit[0]?.name).toBe('Amber Fort');
   });
 
   it.each([
@@ -369,17 +375,22 @@ describe('OpenAIProvider structured trip recommendations', () => {
     { value: 'photography', label: 'Photography' },
   ] as const)('passes the selected $label vibe to Gemini', async ({ value, label }) => {
     const output = {
-      tripSummary: { country: 'India', days: 5, nights: 4, occasion: 'just_a_vacation', pace: 'balanced' },
-      recommendedCities: [{
-        cityName: 'Jaipur',
-        searchQuery: 'Jaipur India',
+      tripDetails: { country: 'India', days: 5, nights: 4, occasion: 'just_a_vacation', pace: 'balanced' },
+      recommendedStates: [{
+        stateName: 'Rajasthan',
+        photoSearchQuery: 'Rajasthan India',
         matchReason: `${label} in India`,
-        summary: 'A city worth exploring.',
-        recommendedAttractions: [{
-          name: 'City Palace',
-          searchQuery: 'City Palace Jaipur',
-          category: label,
-          description: 'An attraction in India.',
+        cities: [{
+          cityName: 'Jaipur',
+          photoSearchQuery: 'Jaipur India',
+          description: 'A city worth exploring.',
+          placesToVisit: [{
+            name: 'City Palace',
+            photoSearchQuery: 'City Palace Jaipur',
+            category: label,
+            description: 'An attraction in India.',
+            vibesMatched: [label],
+          }],
         }],
       }],
     };

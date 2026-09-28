@@ -1,14 +1,16 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Compass, Leaf, MapPinned, Plane, Sparkles, Utensils } from 'lucide-react';
 
 import CityCard from '@/src/components/cards/CityCard';
 import CityDetailDialog from '@/src/components/cards/CityDetailDialog';
+import StateCard from '@/src/components/cards/StateCard';
 import TripMap, { type PlaceDetails } from '@/src/components/map/TripMap';
 import { DIETARY_OPTIONS, OCCASION_OPTIONS, PACE_OPTIONS, TRIP_VIBES } from '@/src/lib/trip-planner/options';
 import type { TripRecommendations, TripRequest } from '@/src/lib/trip-planner/schema';
+import { getPlaceDetails } from '@/src/services/google-places';
 
 const progressSteps = ['Destination', 'Your style', 'Trip details'];
 const dayMilliseconds = 86_400_000;
@@ -38,14 +40,38 @@ export default function TripPlannerWizard() {
   const [recommendations, setRecommendations] = useState<TripRecommendations | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [selectedStateName, setSelectedStateName] = useState<string | null>(null);
+  const [focusedStateName, setFocusedStateName] = useState<string | null>(null);
   const [focusedCity, setFocusedCity] = useState<string | null>(null);
   const [selectedCity, setSelectedCity] = useState<string | null>(null);
+  const [statePlaces, setStatePlaces] = useState<Record<string, PlaceDetails>>({});
   const [cityPlaces, setCityPlaces] = useState<Record<string, PlaceDetails>>({});
   const [attractionPlaces, setAttractionPlaces] = useState<Record<string, PlaceDetails>>({});
 
   const duration = useMemo(() => tripLength(startDate, endDate), [startDate, endDate]);
-  const selectedCityData = recommendations?.recommendedCities.find((city) => city.cityName === selectedCity) ?? null;
-  const focusedCityData = recommendations?.recommendedCities.find((city) => city.cityName === (selectedCity ?? focusedCity)) ?? null;
+  const selectedState = recommendations?.recommendedStates.find((state) => state.stateName === selectedStateName) ?? null;
+  const mapCities = useMemo(
+    () => selectedState?.cities ?? recommendations?.recommendedStates.flatMap((state) => state.cities) ?? [],
+    [recommendations, selectedState],
+  );
+  const selectedCityData = selectedState?.cities.find((city) => city.cityName === selectedCity) ?? null;
+  const focusedCityData = mapCities.find((city) => city.cityName === (selectedCity ?? focusedCity)) ?? null;
+
+  useEffect(() => {
+    if (!recommendations) {
+      return;
+    }
+    let active = true;
+    void Promise.all(recommendations.recommendedStates.map(async (state) => [
+      state.stateName,
+      await getPlaceDetails(state.photoSearchQuery) ?? {},
+    ] as const)).then((entries) => {
+      if (active) setStatePlaces(Object.fromEntries(entries));
+    });
+    return () => {
+      active = false;
+    };
+  }, [recommendations]);
 
   const toggleVibe = (value: TripRequest['vibes'][number]) => {
     setVibes((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
@@ -74,6 +100,9 @@ export default function TripPlannerWizard() {
         throw new Error(typeof result.error === 'string' ? result.error : 'Your trip could not be planned right now.');
       }
       setRecommendations(result as TripRecommendations);
+      setStatePlaces({});
+      setSelectedStateName(null);
+      setFocusedStateName(null);
       setFocusedCity(null);
       setSelectedCity(null);
       setCityPlaces({});
@@ -87,6 +116,9 @@ export default function TripPlannerWizard() {
 
   const resetPlan = () => {
     setRecommendations(null);
+    setStatePlaces({});
+    setSelectedStateName(null);
+    setFocusedStateName(null);
     setSelectedCity(null);
     setFocusedCity(null);
     setError('');
@@ -136,7 +168,7 @@ export default function TripPlannerWizard() {
                     <div>
                       <p className="step-kicker">FIRST, THE BIG PICTURE</p>
                       <h2>Where to?</h2>
-                      <p className="step-copy">Choose a country. We’ll find the cities worth lingering in.</p>
+                      <p className="step-copy">Choose a country. We’ll find the regions and cities worth lingering in.</p>
                       <label className="field-label" htmlFor="country">DESTINATION COUNTRY</label>
                       <div className="country-input-wrap">
                         <MapPinned size={19} />
@@ -236,7 +268,7 @@ export default function TripPlannerWizard() {
                       <div className="wizard-actions">
                         <button type="button" className="back-action" onClick={() => setStep(1)} disabled={isLoading}><ArrowLeft size={16} /> Back</button>
                         <button type="button" className="primary-action" disabled={!occasion || !pace || !duration || isLoading} onClick={submitPlan}>
-                          {isLoading ? <><span className="button-spinner" /> Finding your places</> : <>Find my cities <Sparkles size={16} /> </>}
+                          {isLoading ? <><span className="button-spinner" /> Finding your places</> : <>Find my regions <Sparkles size={16} /> </>}
                         </button>
                       </div>
                     </div>
@@ -262,26 +294,52 @@ export default function TripPlannerWizard() {
           <section className="results-view">
             <div className="results-heading">
               <div>
-                <p className="eyebrow"><Sparkles size={14} /> YOUR FIRST DRAFT</p>
-                <h1>A little more <em>{recommendations.tripSummary.country}.</em></h1>
-                <p className="results-subtitle">{recommendations.tripSummary.days} days / {recommendations.tripSummary.nights} nights <span>·</span> {recommendations.tripSummary.pace.replaceAll('_', ' ')} pace <span>·</span> {recommendations.tripSummary.occasion.replaceAll('_', ' ')}</p>
+                <p className="eyebrow"><Sparkles size={14} /> {selectedState ? 'A CLOSER LOOK' : 'YOUR FIRST DRAFT'}</p>
+                <h1>{selectedState ? <>Go deeper in <em>{selectedState.stateName}.</em></> : <>A little more <em>{recommendations.tripDetails.country}.</em></>}</h1>
+                <p className="results-subtitle">{recommendations.tripDetails.days} days / {recommendations.tripDetails.nights} nights <span>·</span> {recommendations.tripDetails.pace.replaceAll('_', ' ')} pace <span>·</span> {recommendations.tripDetails.occasion.replaceAll('_', ' ')}</p>
               </div>
-              <button type="button" className="edit-plan-button" onClick={resetPlan}><ArrowLeft size={15} /> Edit trip</button>
+              <button type="button" className="edit-plan-button" onClick={() => {
+                if (selectedState) {
+                  setSelectedStateName(null);
+                  setSelectedCity(null);
+                  setFocusedCity(null);
+                  setAttractionPlaces({});
+                } else {
+                  resetPlan();
+                }
+              }}><ArrowLeft size={15} /> {selectedState ? 'All states' : 'Edit trip'}</button>
             </div>
 
             <div className="results-layout">
               <div className="city-results-column">
-                <div className="results-label"><span>01</span> CITIES THAT FIT YOUR TRIP <span className="results-count">{recommendations.recommendedCities.length} PLACES</span></div>
-                <div className="city-grid">
-                  {recommendations.recommendedCities.map((city, index) => (
-                    <CityCard key={`${city.cityName}-${index}`} city={city} country={recommendations.tripSummary.country} index={index} place={cityPlaces[city.cityName]} active={focusedCityData?.cityName === city.cityName} onHover={() => setFocusedCity(city.cityName)} onOpen={() => setSelectedCity(city.cityName)} />
-                  ))}
-                </div>
+                {selectedState ? (
+                  <>
+                    <div className="results-label"><span>01</span> CITIES IN {selectedState.stateName.toUpperCase()} <span className="results-count">{selectedState.cities.length} CITIES</span></div>
+                    <div className="city-grid">
+                      {selectedState.cities.map((city, index) => (
+                        <CityCard key={`${city.cityName}-${index}`} city={city} country={recommendations.tripDetails.country} index={index} place={cityPlaces[city.cityName]} active={focusedCityData?.cityName === city.cityName} onHover={() => setFocusedCity(city.cityName)} onOpen={() => setSelectedCity(city.cityName)} />
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="results-label"><span>01</span> STATES THAT FIT YOUR TRIP <span className="results-count">{recommendations.recommendedStates.length} REGIONS</span></div>
+                    <div className="state-grid">
+                      {recommendations.recommendedStates.map((state, index) => (
+                        <StateCard key={`${state.stateName}-${index}`} state={state} country={recommendations.tripDetails.country} index={index} place={statePlaces[state.stateName]} active={focusedStateName === state.stateName} onHover={() => setFocusedStateName(state.stateName)} onOpen={() => {
+                          setSelectedStateName(state.stateName);
+                          setSelectedCity(null);
+                          setFocusedCity(null);
+                        }} />
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
               <aside className="map-column">
-                <div className="results-label"><span>02</span> THE LAY OF THE LAND</div>
+                <div className="results-label"><span>02</span> {selectedState ? 'PLACES AROUND THIS STATE' : 'THE LAY OF THE LAND'}</div>
                 <TripMap
-                  cities={recommendations.recommendedCities}
+                  cities={mapCities}
                   focusedCity={focusedCityData}
                   detailCity={selectedCityData}
                   onCitySelect={(city) => setSelectedCity(city.cityName)}

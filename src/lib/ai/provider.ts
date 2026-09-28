@@ -312,11 +312,11 @@ export class OpenAIProvider implements AIProvider {
     const payload = await this.requestChatCompletion([
       {
         role: 'system',
-        content: 'You are an expert travel planner. Return only JSON matching the requested schema. Recommend 3 to 5 distinct cities in the specified country, with 2 to 5 relevant attractions per city. Every city and attraction must be in that country. Match reasons and attractions must directly reflect the selected vibes, occasion, dietary preferences, pace, and trip length. Never return a generic country overview or destinations from another country.',
+        content: 'You are an expert regional travel planner. Return only JSON matching the requested schema. Identify every state, province, or equivalent region in the specified country that is genuinely relevant to the trip preferences; do not cap or truncate the number of relevant regions. For each region, include all relevant cities and several specific places to visit; do not impose a fixed item count. Use accurate, recognizable Google Places text-search queries for each state landmark, city, and attraction. Every result must be in the specified country. Tailor state match reasons, city descriptions, places, vibe matches, and dietary options to the submitted occasion, pace, dietary preferences, dates, and vibes. Do not invent dietary certifications; only include dietaryOptions when supported by the place description. Never return a generic country overview or destinations from another country.',
       },
       {
         role: 'user',
-        content: `Create a personalized trip plan from this authoritative traveler brief:\n${JSON.stringify(context)}`,
+        content: `Create a complete state-first trip recommendation from this authoritative traveler brief. Return all relevant states/provinces and nested relevant cities and places; never limit the output to a preset number:\n${JSON.stringify(context)}`,
       },
     ], {
       type: 'json_schema',

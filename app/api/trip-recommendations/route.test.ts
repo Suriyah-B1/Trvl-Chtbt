@@ -25,17 +25,22 @@ describe('trip recommendations route', () => {
     vi.stubEnv('TRAVEL_AI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta/openai/');
 
     const responseObject = {
-      tripSummary: { country: 'Italy', days: 7, nights: 6, occasion: 'honeymoon', pace: 'balanced' },
-      recommendedCities: [{
-        cityName: 'Florence',
-        searchQuery: 'Florence Italy historic center',
+      tripDetails: { country: 'Italy', days: 7, nights: 6, occasion: 'honeymoon', pace: 'balanced' },
+      recommendedStates: [{
+        stateName: 'Tuscany',
+        photoSearchQuery: 'Tuscany famous landmark',
         matchReason: 'Renaissance culture and dining suit this trip.',
-        summary: 'A walkable city of art and architecture.',
-        recommendedAttractions: [{
-          name: 'Uffizi Gallery',
-          searchQuery: 'Uffizi Gallery Florence',
-          category: 'Culture & History',
-          description: 'A major collection of Renaissance art.',
+        cities: [{
+          cityName: 'Florence',
+          photoSearchQuery: 'Florence Italy historic center',
+          description: 'A walkable city of art and architecture.',
+          placesToVisit: [{
+            name: 'Uffizi Gallery',
+            photoSearchQuery: 'Uffizi Gallery Florence',
+            category: 'Culture & History',
+            description: 'A major collection of Renaissance art.',
+            vibesMatched: ['Culture & History'],
+          }],
         }],
       }],
     };
@@ -65,8 +70,8 @@ describe('trip recommendations route', () => {
     expect(prompt).toContain('2026-10-01');
     expect(prompt).toContain('2026-10-07');
     expect(sentBody?.response_format).toBeDefined();
-    expect(result.tripSummary).toEqual({ country: 'Italy', days: 7, nights: 6, occasion: 'honeymoon', pace: 'balanced' });
-    expect(result.recommendedCities[0].cityName).toBe('Florence');
+    expect(result.tripDetails).toEqual({ country: 'Italy', days: 7, nights: 6, occasion: 'honeymoon', pace: 'balanced' });
+    expect(result.recommendedStates[0].cities[0].cityName).toBe('Florence');
   });
 
   it('rejects invalid input without calling Gemini', async () => {

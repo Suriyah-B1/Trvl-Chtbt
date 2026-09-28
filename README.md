@@ -1,6 +1,6 @@
 # Wayfarer Travel Planner
 
-Wayfarer is a Next.js, TypeScript, and Tailwind trip-planning studio. It collects a destination, travel vibes, dietary needs, occasion, pace, and dates, then uses Gemini to return validated city and attraction recommendations. Google Places enriches results with photos, ratings, addresses, and map pins when configured.
+Wayfarer is a Next.js, TypeScript, and Tailwind trip-planning studio. It collects a destination, travel vibes, dietary needs, occasion, pace, and dates, then uses Gemini to return validated state/province recommendations with nested cities and places to visit. Google Places enriches state, city, and place cards with photos, ratings, addresses, and map pins when configured.
 
 ## Configuration
 
@@ -28,4 +28,4 @@ Open the local URL printed by Next.js, choose a destination and trip preferences
 
 ## Recommendation Contract
 
-The server validates wizard input and Gemini's structured output with Zod. Date ranges are calculated locally as inclusive travel days and nights. Results include a trip summary, recommended cities, match reasons, summaries, and attraction search queries. Google Places enriches recommendations; it does not replace generated trip content.
+The server validates wizard input and Gemini's structured output with Zod. Date ranges are calculated locally as inclusive travel days and nights. Results include trip details and all model-returned recommended states, nested cities, match reasons, and places to visit. The schema applies no fixed count cap to states, cities, or places. Google Places enriches recommendations; it does not replace generated trip content.

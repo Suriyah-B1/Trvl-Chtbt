@@ -14,17 +14,22 @@ const request: TripRequest = {
 };
 
 const recommendations: TripRecommendations = {
-  tripSummary: { country: 'Italy', days: 1, nights: 0, occasion: 'birthday', pace: 'relaxed' },
-  recommendedCities: [{
-    cityName: 'Florence',
-    searchQuery: 'Florence Italy historic center',
+  tripDetails: { country: 'Italy', days: 1, nights: 0, occasion: 'birthday', pace: 'relaxed' },
+  recommendedStates: [{
+    stateName: 'Tuscany',
+    photoSearchQuery: 'Tuscany famous landmark',
     matchReason: 'Art, history, and food fit the selected trip style.',
-    summary: 'A walkable Renaissance city.',
-    recommendedAttractions: [{
-      name: 'Uffizi Gallery',
-      searchQuery: 'Uffizi Gallery Florence',
-      category: 'Culture & History',
-      description: 'Renaissance art and architecture.',
+    cities: [{
+      cityName: 'Florence',
+      photoSearchQuery: 'Florence Italy historic center',
+      description: 'A walkable Renaissance city.',
+      placesToVisit: [{
+        name: 'Uffizi Gallery',
+        photoSearchQuery: 'Uffizi Gallery Florence',
+        category: 'Culture & History',
+        description: 'Renaissance art and architecture.',
+        vibesMatched: ['Culture & History'],
+      }],
     }],
   }],
 };
@@ -38,7 +43,7 @@ describe('trip recommendation service', () => {
       },
     });
 
-    expect(result.tripSummary).toEqual({
+    expect(result.tripDetails).toEqual({
       country: 'Italy',
       days: 7,
       nights: 6,
@@ -61,8 +66,35 @@ describe('trip recommendation service', () => {
   it('rejects malformed model output instead of returning an invalid trip plan', async () => {
     await expect(createTripRecommendations(request, {
       async generateTripRecommendations() {
-        return { recommendedCities: [] } as unknown as TripRecommendations;
+        return { recommendedStates: [] } as unknown as TripRecommendations;
       },
     })).rejects.toThrow();
+  });
+
+  it('accepts every relevant state without a fixed result-count cap', async () => {
+    const manyStates = Array.from({ length: 12 }, (_, index) => ({
+      stateName: `Region ${index + 1}`,
+      photoSearchQuery: `Region ${index + 1} famous landmark`,
+      matchReason: 'Matches the selected travel preferences.',
+      cities: [{
+        cityName: `City ${index + 1}`,
+        photoSearchQuery: `City ${index + 1} landmark`,
+        description: 'A relevant destination city.',
+        placesToVisit: [{
+          name: `Place ${index + 1}`,
+          photoSearchQuery: `Place ${index + 1}`,
+          category: 'Culture & History',
+          description: 'A relevant place to visit.',
+          vibesMatched: ['Culture & History'],
+        }],
+      }],
+    }));
+    const result = await createTripRecommendations(request, {
+      async generateTripRecommendations() {
+        return { ...recommendations, recommendedStates: manyStates };
+      },
+    });
+
+    expect(result.recommendedStates).toHaveLength(12);
   });
 });
